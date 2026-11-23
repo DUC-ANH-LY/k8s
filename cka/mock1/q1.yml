@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Pod
+metadata:
+  name: mc-pod
+spec:
+  # selector:
+  #   matchLabels:
+  #     app: myapp
+  # template:
+  #   metadata:
+  #     labels:
+  #       app: myapp
+  #   spec:
+  containers:
+    - name: mc-pod-1
+      image: nginx:1-alpine
+      env:
+      - name: NODE_NAME
+        value: "wtf"
+    - name: mc-pod-2
+      image: busybox:1
+      command: ['sh', '-c', 'while true; do echo date >> /var/log/shared/date.log; sleep 1; done']
+      volumeMounts:
+        - name: data
+          mountPath: /opt
+  initContainers:
+    - name: mc-pod-3
+      image: busybox:1
+      # Setting restartPolicy: Always makes this a sidecar container.
+      restartPolicy: Always
+      command: ['sh', '-c', 'tail -F /var/log/shared/date.log']
+      volumeMounts:
+        - name: data
+          mountPath: /opt
+  volumes:
+    - name: data
+      emptyDir: {}
