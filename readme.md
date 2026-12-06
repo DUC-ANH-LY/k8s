@@ -26,3 +26,4 @@ CKA only: Gateway API Documentation https://gateway-api.sigs.k8s.io
 - https://www.youtube.com/watch?v=a0aNdOUDqhA ( k8s statfule app scaling )
 - https://www.youtube.com/watch?v=zVhZizQfEHE ( ceph, block )
 - https://www.youtube.com/watch?v=upubP6-pg3U ( ci + helm - easier than others )
+- https://www.youtube.com/watch?v=e_zMkPHVLHw ( gitops + k8s )
