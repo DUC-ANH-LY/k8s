@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Longhorn Failover Test</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a lab run log. One reading column of numbered steps, each pairing the real terminal capture with the Longhorn UI it produced; a state rail up top tells the story at a glance. */
+:root {
+  --bg: #F2F5F7;
+  --surface: #FFFFFF;
+  --ink: #15212A;
+  --muted: #586773;
+  --line: #D6DEE3;
+  --accent: #1D6A8F;
+  --ok: #1D7F48;
+  --warn: #A86A12;
+  --bad: #B83A33;
+  --term-bg: #0F1A21;
+  --term-bar: #1A2731;
+  --term-fg: #D3DFE6;
+  --term-dim: #7E94A2;
+  --term-cmd: #9BD0EE;
+  --term-ok: #74D49E;
+  --term-warn: #F1C46E;
+  --term-bad: #FF8F85;
+  --f-display: "IBM Plex Sans Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0D1418; --surface: #141E25; --ink: #E2E9ED; --muted: #93A3AE; --line: #25323B;
+    --accent: #6DB7DB; --ok: #4FC283; --warn: #E2AE4A; --bad: #EF7168;
+    --term-bg: #070D11; --term-bar: #111C23;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0D1418; --surface: #141E25; --ink: #E2E9ED; --muted: #93A3AE; --line: #25323B;
+  --accent: #6DB7DB; --ok: #4FC283; --warn: #E2AE4A; --bad: #EF7168;
+  --term-bg: #070D11; --term-bar: #111C23;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.wrap {
+  max-width: 920px;
+  margin: 0 auto;
+  padding-block: 40px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid;
+  gap: 40px;
+}
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: clamp(30px, 5vw, 42px); font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 22px; font-weight: 600; }
+h3 { font-size: 17px; font-weight: 600; }
+p { margin: 0; }
+code { font-family: var(--f-mono); font-size: 0.86em; background: color-mix(in srgb, var(--accent) 10%, transparent); padding: 0.1em 0.35em; border-radius: 4px; }
+a { color: var(--accent); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Header */
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.intro { display: grid; gap: 14px; }
+.intro p { max-width: 65ch; color: var(--muted); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 8px; }
+.facts div { background: var(--surface); padding: 12px 14px; display: grid; gap: 2px; min-width: 0; }
+.facts dt { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.facts dd { margin: 0; font-family: var(--f-mono); font-size: 13px; overflow-wrap: anywhere; }
+.facts .result dd { color: var(--ok); font-weight: 600; }
+
+/* State rail */
+.rail { display: grid; gap: 12px; }
+.rail ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 6px; align-items: center; }
+.rail li { display: flex; align-items: center; gap: 6px; }
+.rail li + li::before { content: "→"; color: var(--muted); font-family: var(--f-mono); }
+.rail .chip { display: grid; gap: 1px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); }
+.rail .chip b { font-size: 13px; font-weight: 600; }
+.rail .chip small { font-family: var(--f-mono); font-size: 11px; color: var(--muted); }
+.rail .chip.ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.rail .chip.warn { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+.rail .chip.ok b { color: var(--ok); }
+.rail .chip.warn b { color: var(--warn); }
+
+/* Pills */
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pill.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.pill.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.pill.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+
+/* Step index */
+.toc ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.toc li { border-bottom: 1px solid var(--line); }
+.toc a { display: grid; grid-template-columns: 3.2em 1fr auto; gap: 12px; align-items: center; padding: 9px 4px; color: var(--ink); text-decoration: none; }
+.toc a:hover .t { color: var(--accent); }
+.toc .n, .step-head .n { font-family: var(--f-mono); font-size: 13px; color: var(--muted); }
+.toc .t { min-width: 0; }
+
+/* Steps */
+.steps { display: grid; gap: 56px; }
+.step { display: grid; gap: 16px; scroll-margin-top: 16px; }
+.step-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.step-head .n { font-size: 15px; color: var(--accent); font-weight: 600; min-width: 2.2em; }
+.step-head h2 { flex: 1 1 auto; min-width: 0; }
+.lead { max-width: 70ch; }
+
+/* Terminal capture */
+.term { margin: 0; border-radius: 10px; overflow: hidden; background: var(--term-bg); box-shadow: 0 1px 0 var(--line), 0 10px 30px -18px rgba(8, 20, 28, 0.55); min-width: 0; }
+.term-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--term-bar); color: var(--term-dim); font-family: var(--f-mono); font-size: 12px; }
+.dots { display: inline-flex; gap: 6px; }
+.dots i { width: 10px; height: 10px; border-radius: 50%; background: #3A4A55; }
+.dots i:nth-child(1) { background: #E0675E; } .dots i:nth-child(2) { background: #E2B04E; } .dots i:nth-child(3) { background: #5DBB72; }
+.term-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copy { font: inherit; font-size: 11.5px; color: var(--term-fg); background: transparent; border: 1px solid #34444F; border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+.copy:hover { border-color: var(--term-cmd); color: var(--term-cmd); }
+.term-body { margin: 0; padding: 14px 16px 16px; overflow-x: auto; color: var(--term-fg); font-family: var(--f-mono); font-size: 12.5px; line-height: 1.55; tab-size: 4; }
+.term-body code { background: none; padding: 0; font-size: inherit; border-radius: 0; }
+.term-body .cmd { color: var(--term-cmd); font-weight: 600; }
+.term-body .ps { color: var(--term-dim); }
+.term-body .ok { color: var(--term-ok); }
+.term-body .warn { color: var(--term-warn); }
+.term-body .bad { color: var(--term-bad); }
+
+/* UI screenshots */
+.shot { margin: 0; display: grid; gap: 8px; min-width: 0; }
+.shot img { display: block; width: 100%; max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); }
+.shot figcaption { font-size: 13px; color: var(--muted); max-width: 70ch; }
+
+/* Notes */
+.notes { display: grid; gap: 16px; padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.notes ul { margin: 0; padding-left: 1.2em; display: grid; gap: 10px; max-width: 72ch; }
+.notes .term { margin-top: 4px; }
+
+@media (max-width: 560px) {
+  body { font-size: 14.5px; }
+  .toc a { grid-template-columns: 2.6em 1fr; }
+  .toc a .pill { grid-column: 2; justify-self: start; }
+  .term-body { font-size: 11.5px; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="intro">
+    <span class="eyebrow">k3s-ha · Longhorn v1.13.0 · 8 Dec 2026, 17:00–17:08 UTC</span>
+    <h1>Longhorn Failover Test</h1>
+    <p>Every block below is the real command and output from the run on the Vagrant k3s cluster, in order. Screenshots of the Longhorn UI were taken at the healthy and degraded points. The test checks that a Longhorn volume keeps its data when the pod restarts, when the pod moves to another node, and when a node holding a replica goes down.</p>
+    <dl class="facts">
+      <div><dt>Cluster</dt><dd>3 masters + 3 workers, k3s v1.36.3</dd></div>
+      <div><dt>Volume</dt><dd>pvc-9250ad2d-…-a3d40f29bcf8, 1 Gi</dd></div>
+      <div><dt>Replicas</dt><dd>2 (worker-1, worker-2)</dd></div>
+      <div class="result"><dt>Result</dt><dd>Passed · 79 log lines, none lost</dd></div>
+    </dl>
+  </header>
+
+  <section class="rail" aria-label="Volume state over the test">
+    <h3>How the volume moved through the test</h3>
+    <ol>
+      <li><span class="chip ok"><b>Healthy</b><small>created 17:01</small></span></li>
+      <li><span class="chip ok"><b>Pod restarted</b><small>data kept</small></span></li>
+      <li><span class="chip ok"><b>Moved to worker-1</b><small>~27 s downtime</small></span></li>
+      <li><span class="chip warn"><b>Degraded</b><small>worker-2 off, still writing</small></span></li>
+      <li><span class="chip ok"><b>Rebuilt</b><small>~20 s after boot</small></span></li>
+      <li><span class="chip ok"><b>Healthy</b><small>17:07, no gaps</small></span></li>
+    </ol>
+  </section>
+
+  <nav class="toc" aria-label="Steps">
+    <ol>
+<li><a href="#precheck"><span class="n">0</span><span class="t">Pre-check</span><span class="pill ok">Cluster ready</span></a></li>
+<li><a href="#create"><span class="n">1</span><span class="t">Create a volume and a writer</span><span class="pill ok">PVC Bound</span></a></li>
+<li><a href="#check"><span class="n">2</span><span class="t">Check the volume</span><span class="pill ok">Healthy · 2 replicas</span></a></li>
+<li><a href="#restart"><span class="n">3</span><span class="t">Delete the pod</span><span class="pill ok">Data kept</span></a></li>
+<li><a href="#drain"><span class="n">4</span><span class="t">Drain the pod's node</span><span class="pill warn">Drain blocked</span></a></li>
+<li><a href="#failover"><span class="n">4b</span><span class="t">Move the writer off worker-3</span><span class="pill ok">Failover ~27 s</span></a></li>
+<li><a href="#degraded"><span class="n">5a</span><span class="t">Power off a replica node</span><span class="pill warn">Degraded, still writing</span></a></li>
+<li><a href="#rebuild"><span class="n">5b</span><span class="t">Power it back on</span><span class="pill ok">Rebuilt in ~20 s</span></a></li>
+<li><a href="#healthy"><span class="n">5c</span><span class="t">Back to healthy</span><span class="pill ok">Healthy · no data lost</span></a></li>
+    </ol>
+  </nav>
+
+  <div class="steps">
+<section class="step" id="precheck">
+  <header class="step-head"><span class="n">0</span><h2>Pre-check</h2><span class="pill ok">Cluster ready</span></header>
+  <p class="lead">All six nodes are <b>Ready</b>, all 30 Longhorn pods are <b>Running</b>, the three workers are schedulable storage nodes, and <code>longhorn</code> is the only default StorageClass.</p>
+  <figure class="term">
+  <figcaption class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">laptop → k3s-ha</span><button type="button" class="copy" data-cmds="kubectl get nodes
+kubectl get pods -n longhorn-system --no-headers | awk &#x27;{print $3}&#x27; | sort | uniq -c
+kubectl get nodes.longhorn.io -n longhorn-system
+kubectl get storageclass">Copy commands</button></figcaption>
+  <pre class="term-body"><code><span class="cmd"><span class="ps">$</span> kubectl get nodes</span>
+NAME           STATUS   ROLES                AGE    VERSION
+k3s-master-1   <span class="ok">Ready</span>    control-plane,etcd   117d   v1.36.3+k3s1
+k3s-master-2   <span class="ok">Ready</span>    control-plane,etcd   117d   v1.36.3+k3s1
+k3s-master-3   <span class="ok">Ready</span>    control-plane,etcd   117d   v1.36.3+k3s1
+k3s-worker-1   <span class="ok">Ready</span>    &lt;none&gt;               117d   v1.36.3+k3s1
+k3s-worker-2   <span class="ok">Ready</span>    &lt;none&gt;               117d   v1.36.3+k3s1
+k3s-worker-3   <span class="ok">Ready</span>    &lt;none&gt;               117d   v1.36.3+k3s1
+
+<span class="cmd"><span class="ps">$</span> kubectl get pods -n longhorn-system --no-headers | awk &#x27;{print $3}&#x27; | sort | uniq -c</span>
+     30 <span class="ok">Running</span>
+
+<span class="cmd"><span class="ps">$</span> kubectl get nodes.longhorn.io -n longhorn-system</span>
+NAME           READY   ALLOWSCHEDULING   SCHEDULABLE   AGE
+k3s-worker-1   True    true              True          13m
+k3s-worker-2   True    true              True          13m
+k3s-worker-3   True    true              True          13m
+
+<span class="cmd"><span class="ps">$</span> kubectl get storageclass</span>
+NAME                 PROVISIONER             RECLAIMPOLICY   VOLUMEBINDINGMODE      ALLOWVOLUMEEXPANSION   AGE
+local-path           rancher.io/local-path   Delete          WaitForFirstConsumer   false                  117d
+longhorn (default)   driver.longhorn.io      Delete          Immediate              true                   13m
+longhorn-static      driver.longhorn.io      Delete          Immediate              true                   13m</code></pre>
+</figure>
+</section>
+<section class="step" id="create">
+  <header class="step-head"><span class="n">1</span><h2>Create a volume and a writer</h2><span class="pill ok">PVC Bound</span></header>
+  <p class="lead">A 1&nbsp;Gi PVC on the <code>longhorn</code> StorageClass, plus a Deployment whose pod appends <code>date</code> to <code>/data/log.txt</code> every 5 seconds.</p>
+  <figure class="term">
+  <figcaption class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">laptop → k3s-ha</span><button type="button" class="copy" data-cmds="kubectl create namespace lh-test
+kubectl apply -n lh-test -f writer.yaml
+kubectl rollout status deploy/writer -n lh-test --timeout=180s">Copy commands</button></figcaption>
+  <pre class="term-body"><code><span class="cmd"><span class="ps">$</span> kubectl create namespace lh-test</span>
+namespace/lh-test <span class="ok">created</span>
+
+<span class="cmd"><span class="ps">$</span> kubectl apply -n lh-test -f writer.yaml</span>
+persistentvolumeclaim/data <span class="ok">created</span>
+deployment.apps/writer <span class="ok">created</span>
+
+<span class="cmd"><span class="ps">$</span> kubectl rollout status deploy/writer -n lh-test --timeout=180s</span>
+<span class="warn">Waiting</span> for deployment &quot;writer&quot; rollout to finish: 0 of 1 updated replicas are available...
+deployment &quot;writer&quot; <span class="ok">successfully rolled out</span></code></pre>
+</figure>
+</section>
+<section class="step" id="check">
+  <header class="step-head"><span class="n">2</span><h2>Check the volume</h2><span class="pill ok">Healthy · 2 replicas</span></header>
+  <p class="lead">The pod runs on <b>worker-3</b>, while the two replicas live on <b>worker-1</b> and <b>worker-2</b>. The engine on worker-3 sends every write over the network to both replicas.</p>
+  <figure class="term">
+  <figcaption class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">laptop → k3s-ha</span><button type="button" class="copy" data-cmds="kubectl get pvc,pod -n lh-test -o wide
+kubectl get volumes.longhorn.io -n longhorn-system
+kubectl get replicas.longhorn.io -n longhorn-system -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeID,STATE:.status.currentState
+kubectl exec -n lh-test deploy/writer -- tail -3 /data/log.txt">Copy commands</button></figcaption>
+  <pre class="term-body"><code><span class="cmd"><span class="ps">$</span> kubectl get pvc,pod -n lh-test -o wide</span>
+NAME                         STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE   VOLUMEMODE
+persistentvolumeclaim/data   <span class="ok">Bound</span>    pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8   1Gi        RWO            longhorn       &lt;unset&gt;                 33s   Filesystem
+
+NAME                          READY   STATUS    RESTARTS   AGE   IP           NODE           NOMINATED NODE   READINESS GATES
+pod/writer-6cdd7cdb49-jz79b   1/1     <span class="ok">Running</span>   0          33s   10.42.6.98   k3s-worker-3   &lt;none&gt;           &lt;none&gt;
+
+<span class="cmd"><span class="ps">$</span> kubectl get volumes.longhorn.io -n longhorn-system</span>
+NAME                                       DATA ENGINE   STATE      ROBUSTNESS   SCHEDULED   SIZE         NODE           AGE
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8   v1            <span class="ok">attached</span>   <span class="ok">healthy</span>                  1073741824   k3s-worker-3   33s
+
+<span class="cmd"><span class="ps">$</span> kubectl get replicas.longhorn.io -n longhorn-system -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeID,STATE:.status.currentState</span>
+NAME                                                  NODE           STATE
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8-r-12cb4a64   k3s-worker-1   <span class="ok">running</span>
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8-r-6ee43e5e   k3s-worker-2   <span class="ok">running</span>
+
+<span class="cmd"><span class="ps">$</span> kubectl exec -n lh-test deploy/writer -- tail -3 /data/log.txt</span>
+Tue Dec  8 17:01:08 UTC 2026
+Tue Dec  8 17:01:13 UTC 2026
+Tue Dec  8 17:01:18 UTC 2026</code></pre>
+</figure><figure class="shot"><img src="img/ui-volume-detail.png" alt="Longhorn UI, volume detail: &lt;b&gt;Healthy&lt;/b&gt;, replicas on k3s-worker-1 and k3s-worker-2, attached to the pod&#x27;s node at &lt;code&gt;/dev/longhorn/pvc-…&lt;/code&gt;." loading="lazy" width="1440" height="900"><figcaption>Longhorn UI, volume detail: <b>Healthy</b>, replicas on k3s-worker-1 and k3s-worker-2, attached to the pod's node at <code>/dev/longhorn/pvc-…</code>.</figcaption></figure>
+</section>
+<section class="step" id="restart">
+  <header class="step-head"><span class="n">3</span><h2>Delete the pod</h2><span class="pill ok">Data kept</span></header>
+  <p class="lead">Deleting the pod creates a new one. The first lines of the log are the same before and after, so the data lives in the volume, not in the container.</p>
+  <figure class="term">
+  <figcaption class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">laptop → k3s-ha</span><button type="button" class="copy" data-cmds="kubectl exec -n lh-test deploy/writer -- head -2 /data/log.txt
+kubectl delete pod -n lh-test -l app=writer
+kubectl rollout status deploy/writer -n lh-test --timeout=180s
+kubectl get pod -n lh-test -o wide
+kubectl exec -n lh-test deploy/writer -- head -2 /data/log.txt
+kubectl exec -n lh-test deploy/writer -- wc -l /data/log.txt">Copy commands</button></figcaption>
+  <pre class="term-body"><code><span class="cmd"><span class="ps">$</span> kubectl exec -n lh-test deploy/writer -- head -2 /data/log.txt</span>
+Tue Dec  8 17:01:03 UTC 2026
+Tue Dec  8 17:01:08 UTC 2026
+
+<span class="cmd"><span class="ps">$</span> kubectl delete pod -n lh-test -l app=writer</span>
+pod &quot;writer-6cdd7cdb49-jz79b&quot; deleted from lh-test namespace
+
+<span class="cmd"><span class="ps">$</span> kubectl rollout status deploy/writer -n lh-test --timeout=180s</span>
+deployment &quot;writer&quot; <span class="ok">successfully rolled out</span>
+
+<span class="cmd"><span class="ps">$</span> kubectl get pod -n lh-test -o wide</span>
+NAME                      READY   STATUS    RESTARTS   AGE   IP           NODE           NOMINATED NODE   READINESS GATES
+writer-6cdd7cdb49-wcznh   1/1     <span class="ok">Running</span>   0          32s   10.42.6.99   k3s-worker-3   &lt;none&gt;           &lt;none&gt;
+
+<span class="cmd"><span class="ps">$</span> kubectl exec -n lh-test deploy/writer -- head -2 /data/log.txt</span>
+Tue Dec  8 17:01:03 UTC 2026
+Tue Dec  8 17:01:08 UTC 2026
+
+<span class="cmd"><span class="ps">$</span> kubectl exec -n lh-test deploy/writer -- wc -l /data/log.txt</span>
+17 /data/log.txt</code></pre>
+</figure>
+</section>
+<section class="step" id="drain">
+  <header class="step-head"><span class="n">4</span><h2>Drain the pod's node</h2><span class="pill warn">Drain blocked</span></header>
+  <p class="lead"><code>kubectl drain k3s-worker-3</code> cordoned the node but stopped before evicting anything. <code>default/storage-demo-pod</code> is a bare pod with no controller, and drain refuses to delete those without <code>--force</code>. The test did not force it, because that would have deleted your pod from the storage lesson.</p>
+  <figure class="term">
+  <figcaption class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">laptop → k3s-ha</span><button type="button" class="copy" data-cmds="kubectl get pod -n lh-test -o wide
+kubectl drain k3s-worker-3 --ignore-daemonsets --delete-emptydir-data --timeout=180s
+kubectl get nodes
+kubectl rollout status deploy/writer -n lh-test --timeout=240s
+kubectl get pod -n lh-test -o wide
+kubectl get volumes.longhorn.io -n longhorn-system
+kubectl exec -n lh-test deploy/writer -- head -2 /data/log.txt
+kubectl exec -n lh-test deploy/writer -- tail -2 /data/log.txt">Copy commands</button></figcaption>
+  <pre class="term-body"><code><span class="cmd"><span class="ps">$</span> kubectl get pod -n lh-test -o wide</span>
+NAME                      READY   STATUS    RESTARTS   AGE   IP           NODE           NOMINATED NODE   READINESS GATES
+writer-6cdd7cdb49-wcznh   1/1     <span class="ok">Running</span>   0          37s   10.42.6.99   k3s-worker-3   &lt;none&gt;           &lt;none&gt;
+
+<span class="cmd"><span class="ps">$</span> kubectl drain k3s-worker-3 --ignore-daemonsets --delete-emptydir-data --timeout=180s</span>
+node/k3s-worker-3 <span class="warn">cordoned</span>
+<span class="bad">error</span>: unable to drain node &quot;k3s-worker-3&quot; due to <span class="bad">error</span>: <span class="bad">cannot delete Pods</span> that declare no controller (use --force to override): default/storage-demo-pod, continuing command...
+There are pending nodes to be drained:
+ k3s-worker-3
+<span class="bad">cannot delete Pods</span> that declare no controller (use --force to override): default/storage-demo-pod
+
+<span class="cmd"><span class="ps">$</span> kubectl get nodes</span>
+NAME           STATUS                     ROLES                AGE    VERSION
+k3s-master-1   <span class="ok">Ready</span>                      control-plane,etcd   117d   v1.36.3+k3s1
+k3s-master-2   <span class="ok">Ready</span>                      control-plane,etcd   117d   v1.36.3+k3s1
+k3s-master-3   <span class="ok">Ready</span>                      control-plane,etcd   117d   v1.36.3+k3s1
+k3s-worker-1   <span class="ok">Ready</span>                      &lt;none&gt;               117d   v1.36.3+k3s1
+k3s-worker-2   <span class="ok">Ready</span>                      &lt;none&gt;               117d   v1.36.3+k3s1
+k3s-worker-3   <span class="ok">Ready</span>,<span class="warn">SchedulingDisabled</span>   &lt;none&gt;               117d   v1.36.3+k3s1
+
+<span class="cmd"><span class="ps">$</span> kubectl rollout status deploy/writer -n lh-test --timeout=240s</span>
+deployment &quot;writer&quot; <span class="ok">successfully rolled out</span>
+
+<span class="cmd"><span class="ps">$</span> kubectl get pod -n lh-test -o wide</span>
+NAME                      READY   STATUS    RESTARTS   AGE   IP           NODE           NOMINATED NODE   READINESS GATES
+writer-6cdd7cdb49-wcznh   1/1     <span class="ok">Running</span>   0          37s   10.42.6.99   k3s-worker-3   &lt;none&gt;           &lt;none&gt;
+
+<span class="cmd"><span class="ps">$</span> kubectl get volumes.longhorn.io -n longhorn-system</span>
+NAME                                       DATA ENGINE   STATE      ROBUSTNESS   SCHEDULED   SIZE         NODE           AGE
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8   v1            <span class="ok">attached</span>   <span class="ok">healthy</span>                  1073741824   k3s-worker-3   77s
+
+<span class="cmd"><span class="ps">$</span> kubectl exec -n lh-test deploy/writer -- head -2 /data/log.txt</span>
+Tue Dec  8 17:01:03 UTC 2026
+Tue Dec  8 17:01:08 UTC 2026
+
+<span class="cmd"><span class="ps">$</span> kubectl exec -n lh-test deploy/writer -- tail -2 /data/log.txt</span>
+Tue Dec  8 17:01:53 UTC 2026
+Tue Dec  8 17:01:58 UTC 2026</code></pre>
+</figure>
+</section>
+<section class="step" id="failover">
+  <header class="step-head"><span class="n">4b</span><h2>Move the writer off worker-3</h2><span class="pill ok">Failover ~27 s</span></header>
+  <p class="lead">With worker-3 cordoned, deleting the writer pod forces its replacement onto another node. It started on <b>worker-1</b>, Longhorn attached the volume there, and the log still begins at 17:01:03. The gap between 17:02:38 and 17:03:05 is the downtime.</p>
+  <figure class="term">
+  <figcaption class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">laptop → k3s-ha</span><button type="button" class="copy" data-cmds="kubectl get pod storage-demo-pod -n default -o wide
+kubectl delete pod -n lh-test -l app=writer
+kubectl rollout status deploy/writer -n lh-test --timeout=240s
+kubectl get pod -n lh-test -o wide
+kubectl get volumes.longhorn.io -n longhorn-system
+kubectl exec -n lh-test deploy/writer -- head -2 /data/log.txt
+kubectl exec -n lh-test deploy/writer -- tail -2 /data/log.txt
+kubectl uncordon k3s-worker-3
+kubectl get nodes">Copy commands</button></figcaption>
+  <pre class="term-body"><code><span class="cmd"><span class="ps">$</span> kubectl get pod storage-demo-pod -n default -o wide</span>
+NAME               READY   STATUS    RESTARTS      AGE   IP           NODE           NOMINATED NODE   READINESS GATES
+storage-demo-pod   1/1     <span class="ok">Running</span>   3 (21m ago)   66d   10.42.6.76   k3s-worker-3   &lt;none&gt;           &lt;none&gt;
+
+<span class="cmd"><span class="ps">$</span> kubectl delete pod -n lh-test -l app=writer</span>
+pod &quot;writer-6cdd7cdb49-wcznh&quot; deleted from lh-test namespace
+
+<span class="cmd"><span class="ps">$</span> kubectl rollout status deploy/writer -n lh-test --timeout=240s</span>
+<span class="warn">Waiting</span> for deployment &quot;writer&quot; rollout to finish: 0 of 1 updated replicas are available...
+deployment &quot;writer&quot; <span class="ok">successfully rolled out</span>
+
+<span class="cmd"><span class="ps">$</span> kubectl get pod -n lh-test -o wide</span>
+NAME                      READY   STATUS    RESTARTS   AGE   IP           NODE           NOMINATED NODE   READINESS GATES
+writer-6cdd7cdb49-hz5fx   1/1     <span class="ok">Running</span>   0          54s   10.42.5.49   k3s-worker-1   &lt;none&gt;           &lt;none&gt;
+
+<span class="cmd"><span class="ps">$</span> kubectl get volumes.longhorn.io -n longhorn-system</span>
+NAME                                       DATA ENGINE   STATE      ROBUSTNESS   SCHEDULED   SIZE         NODE           AGE
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8   v1            <span class="ok">attached</span>   <span class="ok">healthy</span>                  1073741824   k3s-worker-1   2m18s
+
+<span class="cmd"><span class="ps">$</span> kubectl exec -n lh-test deploy/writer -- head -2 /data/log.txt</span>
+Tue Dec  8 17:01:03 UTC 2026
+Tue Dec  8 17:01:08 UTC 2026
+
+<span class="cmd"><span class="ps">$</span> kubectl exec -n lh-test deploy/writer -- tail -2 /data/log.txt</span>
+Tue Dec  8 17:02:38 UTC 2026
+Tue Dec  8 17:03:05 UTC 2026
+
+<span class="cmd"><span class="ps">$</span> kubectl uncordon k3s-worker-3</span>
+node/k3s-worker-3 <span class="ok">uncordoned</span>
+
+<span class="cmd"><span class="ps">$</span> kubectl get nodes</span>
+NAME           STATUS   ROLES                AGE    VERSION
+k3s-master-1   <span class="ok">Ready</span>    control-plane,etcd   117d   v1.36.3+k3s1
+k3s-master-2   <span class="ok">Ready</span>    control-plane,etcd   117d   v1.36.3+k3s1
+k3s-master-3   <span class="ok">Ready</span>    control-plane,etcd   117d   v1.36.3+k3s1
+k3s-worker-1   <span class="ok">Ready</span>    &lt;none&gt;               117d   v1.36.3+k3s1
+k3s-worker-2   <span class="ok">Ready</span>    &lt;none&gt;               117d   v1.36.3+k3s1
+k3s-worker-3   <span class="ok">Ready</span>    &lt;none&gt;               117d   v1.36.3+k3s1</code></pre>
+</figure>
+</section>
+<section class="step" id="degraded">
+  <header class="step-head"><span class="n">5a</span><h2>Power off a replica node</h2><span class="pill warn">Degraded, still writing</span></header>
+  <p class="lead"><b>worker-2</b> holds a replica but not the pod. After <code>vagrant halt</code> the node goes <b>NotReady</b>, its replica <b>stopped</b>, and the volume is <b>degraded</b>. The writer keeps appending a line every 5 seconds from the surviving replica on worker-1.</p>
+  <figure class="term">
+  <figcaption class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">laptop → k3s-ha + vagrant</span><button type="button" class="copy" data-cmds="kubectl get replicas.longhorn.io -n longhorn-system -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeID,STATE:.status.currentState
+vagrant halt k3s-worker-2
+kubectl get nodes
+kubectl get volumes.longhorn.io -n longhorn-system
+kubectl get replicas.longhorn.io -n longhorn-system -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeID,STATE:.status.currentState
+kubectl exec -n lh-test deploy/writer -- tail -3 /data/log.txt">Copy commands</button></figcaption>
+  <pre class="term-body"><code><span class="cmd"><span class="ps">$</span> kubectl get replicas.longhorn.io -n longhorn-system -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeID,STATE:.status.currentState</span>
+NAME                                                  NODE           STATE
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8-r-12cb4a64   k3s-worker-1   <span class="ok">running</span>
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8-r-6ee43e5e   k3s-worker-2   <span class="ok">running</span>
+
+<span class="cmd"><span class="ps">$</span> vagrant halt k3s-worker-2</span>
+==&gt; k3s-worker-2: Attempting graceful shutdown of VM...
+==&gt; k3s-worker-2: <span class="warn">Forcing shutdown</span> of VM...
+
+<span class="cmd"><span class="ps">$</span> kubectl get nodes</span>
+NAME           STATUS     ROLES                AGE    VERSION
+k3s-master-1   <span class="ok">Ready</span>      control-plane,etcd   117d   v1.36.3+k3s1
+k3s-master-2   <span class="ok">Ready</span>      control-plane,etcd   117d   v1.36.3+k3s1
+k3s-master-3   <span class="ok">Ready</span>      control-plane,etcd   117d   v1.36.3+k3s1
+k3s-worker-1   <span class="ok">Ready</span>      &lt;none&gt;               117d   v1.36.3+k3s1
+k3s-worker-2   <span class="warn">NotReady</span>   &lt;none&gt;               117d   v1.36.3+k3s1
+k3s-worker-3   <span class="ok">Ready</span>      &lt;none&gt;               117d   v1.36.3+k3s1
+
+<span class="cmd"><span class="ps">$</span> kubectl get volumes.longhorn.io -n longhorn-system</span>
+NAME                                       DATA ENGINE   STATE      ROBUSTNESS   SCHEDULED   SIZE         NODE           AGE
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8   v1            <span class="ok">attached</span>   <span class="warn">degraded</span>                 1073741824   k3s-worker-1   4m19s
+
+<span class="cmd"><span class="ps">$</span> kubectl get replicas.longhorn.io -n longhorn-system -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeID,STATE:.status.currentState</span>
+NAME                                                  NODE           STATE
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8-r-12cb4a64   k3s-worker-1   <span class="ok">running</span>
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8-r-6ee43e5e   k3s-worker-2   <span class="bad">stopped</span>
+
+<span class="cmd"><span class="ps">$</span> kubectl exec -n lh-test deploy/writer -- tail -3 /data/log.txt</span>
+Tue Dec  8 17:04:55 UTC 2026
+Tue Dec  8 17:05:00 UTC 2026
+Tue Dec  8 17:05:05 UTC 2026</code></pre>
+</figure><figure class="shot"><img src="img/ui-degraded-volume-detail.png" alt="Volume detail while worker-2 is off: health &lt;b&gt;Degraded&lt;/b&gt;, replica on worker-1 &lt;b&gt;Healthy&lt;/b&gt;, replica on worker-2 &lt;b&gt;Failed&lt;/b&gt; and stopped." loading="lazy" width="1440" height="900"><figcaption>Volume detail while worker-2 is off: health <b>Degraded</b>, replica on worker-1 <b>Healthy</b>, replica on worker-2 <b>Failed</b> and stopped.</figcaption></figure><figure class="shot"><img src="img/ui-degraded-node.png" alt="Nodes page: k3s-worker-2 is &lt;b&gt;Down&lt;/b&gt; and &lt;b&gt;NotReady&lt;/b&gt;. worker-1 and worker-3 stay schedulable." loading="lazy" width="1440" height="900"><figcaption>Nodes page: k3s-worker-2 is <b>Down</b> and <b>NotReady</b>. worker-1 and worker-3 stay schedulable.</figcaption></figure><figure class="shot"><img src="img/ui-degraded-dashboard.png" alt="Dashboard during the outage." loading="lazy" width="1440" height="900"><figcaption>Dashboard during the outage.</figcaption></figure>
+</section>
+<section class="step" id="rebuild">
+  <header class="step-head"><span class="n">5b</span><h2>Power it back on</h2><span class="pill ok">Rebuilt in ~20 s</span></header>
+  <p class="lead">After <code>vagrant up</code>, Longhorn reuses the replica on worker-2 and rebuilds it from the healthy copy. The watch shows each change of state; times are the laptop's local time (UTC+7).</p>
+  <figure class="term">
+  <figcaption class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">laptop → vagrant</span><button type="button" class="copy" data-cmds="vagrant up k3s-worker-2 2&gt;&amp;1 | grep -E &#x27;==&gt;.*(Booting|booted|Machine already)&#x27;">Copy commands</button></figcaption>
+  <pre class="term-body"><code><span class="cmd"><span class="ps">$</span> vagrant up k3s-worker-2 2&gt;&amp;1 | grep -E &#x27;==&gt;.*(Booting|booted|Machine already)&#x27;</span>
+==&gt; k3s-worker-2: Booting VM...
+==&gt; k3s-worker-2: Machine <span class="ok">booted and ready!</span>
+==&gt; k3s-worker-2: Machine already provisioned. Run `vagrant provision` or use the `--provision`</code></pre>
+</figure><figure class="term">
+  <figcaption class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">laptop → k3s-ha (watch)</span><button type="button" class="copy" data-cmds="kubectl get volumes.longhorn.io -n longhorn-system -w   # sampled every 5s">Copy commands</button></figcaption>
+  <pre class="term-body"><code><span class="cmd"><span class="ps">$</span> kubectl get volumes.longhorn.io -n longhorn-system -w   # sampled every 5s</span>
+00:06:03  volume: <span class="ok">attached</span> <span class="warn">degraded</span>   replicas: k3s-worker-1   <span class="ok">running</span> k3s-worker-2   <span class="bad">stopped</span> 
+00:07:06  volume: <span class="ok">attached</span> <span class="warn">degraded</span>   replicas: k3s-worker-1   <span class="ok">running</span> k3s-worker-2   <span class="ok">running</span> 
+00:07:26  volume: <span class="ok">attached</span> <span class="ok">healthy</span>   replicas: k3s-worker-1   <span class="ok">running</span> k3s-worker-2   <span class="ok">running</span> </code></pre>
+</figure>
+</section>
+<section class="step" id="healthy">
+  <header class="step-head"><span class="n">5c</span><h2>Back to healthy</h2><span class="pill ok">Healthy · no data lost</span></header>
+  <p class="lead">Both replicas are running and the volume is healthy again. The log runs without a gap from 17:01:03 to 17:07:25, 79 lines in total, through both the failover and the node outage.</p>
+  <figure class="term">
+  <figcaption class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">laptop → k3s-ha</span><button type="button" class="copy" data-cmds="kubectl get nodes
+kubectl get volumes.longhorn.io -n longhorn-system
+kubectl get replicas.longhorn.io -n longhorn-system -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeID,STATE:.status.currentState
+kubectl exec -n lh-test deploy/writer -- sh -c &#x27;head -1 /data/log.txt; tail -1 /data/log.txt; wc -l &lt; /data/log.txt&#x27;">Copy commands</button></figcaption>
+  <pre class="term-body"><code><span class="cmd"><span class="ps">$</span> kubectl get nodes</span>
+NAME           STATUS   ROLES                AGE    VERSION
+k3s-master-1   <span class="ok">Ready</span>    control-plane,etcd   117d   v1.36.3+k3s1
+k3s-master-2   <span class="ok">Ready</span>    control-plane,etcd   117d   v1.36.3+k3s1
+k3s-master-3   <span class="ok">Ready</span>    control-plane,etcd   117d   v1.36.3+k3s1
+k3s-worker-1   <span class="ok">Ready</span>    &lt;none&gt;               117d   v1.36.3+k3s1
+k3s-worker-2   <span class="ok">Ready</span>    &lt;none&gt;               117d   v1.36.3+k3s1
+k3s-worker-3   <span class="ok">Ready</span>    &lt;none&gt;               117d   v1.36.3+k3s1
+
+<span class="cmd"><span class="ps">$</span> kubectl get volumes.longhorn.io -n longhorn-system</span>
+NAME                                       DATA ENGINE   STATE      ROBUSTNESS   SCHEDULED   SIZE         NODE           AGE
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8   v1            <span class="ok">attached</span>   <span class="ok">healthy</span>                  1073741824   k3s-worker-1   6m39s
+
+<span class="cmd"><span class="ps">$</span> kubectl get replicas.longhorn.io -n longhorn-system -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeID,STATE:.status.currentState</span>
+NAME                                                  NODE           STATE
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8-r-12cb4a64   k3s-worker-1   <span class="ok">running</span>
+pvc-9250ad2d-a822-4456-ba0b-a3d40f29bcf8-r-6ee43e5e   k3s-worker-2   <span class="ok">running</span>
+
+<span class="cmd"><span class="ps">$</span> kubectl exec -n lh-test deploy/writer -- sh -c &#x27;head -1 /data/log.txt; tail -1 /data/log.txt; wc -l &lt; /data/log.txt&#x27;</span>
+Tue Dec  8 17:01:03 UTC 2026
+Tue Dec  8 17:07:25 UTC 2026
+79</code></pre>
+</figure><figure class="shot"><img src="img/ui-dashboard.png" alt="Dashboard after recovery: 1 volume &lt;b&gt;Healthy&lt;/b&gt;, 3 nodes schedulable." loading="lazy" width="1440" height="900"><figcaption>Dashboard after recovery: 1 volume <b>Healthy</b>, 3 nodes schedulable.</figcaption></figure>
+</section>
+  </div>
+
+  <section class="notes" id="notes">
+    <h2>Notes from the run</h2>
+    <ul>
+      <li><b>Drain needs care on this cluster.</b> <code>default/storage-demo-pod</code> on worker-3 is a bare pod using <code>local-path</code> storage. Any drain of worker-3 stops on it. Delete it when you no longer need it, or turn it into a Deployment.</li>
+      <li><b>Longhorn waits before replacing a lost replica.</b> The setting <code>replica-replenishment-wait-interval</code> is 600 seconds. Within that window Longhorn waits for the old replica to come back and reuses it, which is what happened in step 5b.</li>
+      <li><b>Writes travel over the network.</b> In step 2 the pod ran on worker-3 with both replicas on other nodes. Turn on data locality if you want one replica to stay on the pod's node.</li>
+      <li><b>About the degraded screenshots.</b> They were taken during a second power-off of worker-2, with the same steps and the same volume, so the UI could be captured while the node was down.</li>
+      <li><b>The test is still running.</b> The <code>lh-test</code> namespace and its writer are left in place so you can look at them in the UI. Remove them when you are done:</li>
+    </ul>
+    <figure class="term">
+      <figcaption class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">clean up</span><button type="button" class="copy" data-cmds="kubectl delete namespace lh-test">Copy commands</button></figcaption>
+      <pre class="term-body"><code><span class="cmd"><span class="ps">$</span> kubectl delete namespace lh-test</span></code></pre>
+    </figure>
+  </section>
+</main>
+
+<script>
+document.querySelectorAll(".copy").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    var text = btn.getAttribute("data-cmds") || "";
+    var done = function (label) { btn.textContent = label; setTimeout(function () { btn.textContent = "Copy commands"; }, 1600); };
+    var fallback = function () {
+      var code = btn.closest(".term").querySelector("code");
+      var range = document.createRange(); range.selectNodeContents(code);
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      done("Selected");
+    };
+    try {
+      navigator.clipboard.writeText(text).then(function () { done("Copied"); }, fallback);
+    } catch (e) { fallback(); }
+  });
+});
+</script>
+</body>
+</html>

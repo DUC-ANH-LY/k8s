@@ -1,0 +1,42 @@
+---
+- name: Longhorn prerequisites
+  hosts: k3s_cluster
+  become: yes
+  tasks:
+    - name: Install packages
+      apt:
+        name: [open-iscsi, nfs-common, cryptsetup, dmsetup]
+        state: present
+        update_cache: yes
+
+    - name: Enable iscsid
+      systemd:
+        name: iscsid
+        enabled: yes
+        state: started
+
+    - name: Load iscsi_tcp module now
+      modprobe:
+        name: iscsi_tcp
+        state: present
+
+    - name: Load iscsi_tcp module on boot
+      copy:
+        dest: /etc/modules-load.d/iscsi_tcp.conf
+        content: "iscsi_tcp\n"
+
+    - name: Stop multipathd from grabbing Longhorn devices
+      copy:
+        dest: /etc/multipath.conf
+        content: |
+          blacklist {
+              devnode "^sd[a-z0-9]+"
+          }
+      register: mp
+
+    - name: Restart multipathd if present
+      systemd:
+        name: multipathd
+        state: restarted
+      when: mp.changed
+      failed_when: false

@@ -126,3 +126,8 @@ Khi hoàn thành thử nghiệm:
 kubectl delete pod storage-demo-pod
 kubectl delete pvc simple-pvc
 ```
+
+---
+
+## 6. Next: Replicated storage with Longhorn
+See [longhorn.md](longhorn.md): how Longhorn works, install on k3s, why 30 pods, failover tests.
